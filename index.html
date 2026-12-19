@@ -1,0 +1,1302 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MIDI → ESP32 Mixer</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>MIDI → ESP32 Mixer</h1>
+      <div class="hint" id="fileInfo">файл не загружен</div>
+    </header>
+
+    <div class="grid">
+      <aside class="sidebar">
+        <div class="box">
+          <div class="box-head"><div class="box-title">Файл</div></div>
+          <label class="drop" id="dropZone">
+            <input type="file" id="fileInput" accept=".mid,.midi" />
+            <strong>Выбрать .mid / .midi</strong>
+            <span>или перетащить сюда</span>
+          </label>
+          <div class="file-bar">
+            <div class="status" id="status"></div>
+            <button type="button" id="tracksModalBtn">Треки</button>
+          </div>
+        </div>
+
+        <div class="box">
+          <div class="box-head">
+            <div class="box-title">Микшер Z1–Z4</div>
+            <div class="hint">клик = канал</div>
+          </div>
+
+          <div class="mixer-grid" id="mixerGrid">
+            <div class="mixer-card active" data-z="0">
+              <div class="mixer-card-top"><strong>Z1</strong><span class="mixer-db" id="db0">0.0 dB</span></div>
+              <div class="card-inputs">
+                <label>R (Ω)<input type="number" id="res0" value="0" min="0" max="47000" step="10" /></label>
+                <label>Pin<input type="number" id="pin0" value="25" min="0" max="39" /></label>
+              </div>
+            </div>
+            <div class="mixer-card" data-z="1">
+              <div class="mixer-card-top"><strong>Z2</strong><span class="mixer-db" id="db1">0.0 dB</span></div>
+              <div class="card-inputs">
+                <label>R (Ω)<input type="number" id="res1" value="0" min="0" max="47000" step="10" /></label>
+                <label>Pin<input type="number" id="pin1" value="26" min="0" max="39" /></label>
+              </div>
+            </div>
+            <div class="mixer-card" data-z="2">
+              <div class="mixer-card-top"><strong>Z3</strong><span class="mixer-db" id="db2">0.0 dB</span></div>
+              <div class="card-inputs">
+                <label>R (Ω)<input type="number" id="res2" value="0" min="0" max="47000" step="50" /></label>
+                <label>Pin<input type="number" id="pin2" value="27" min="0" max="39" /></label>
+              </div>
+            </div>
+            <div class="mixer-card" data-z="3">
+              <div class="mixer-card-top"><strong>Z4</strong><span class="mixer-db" id="db3">0.0 dB</span></div>
+              <div class="card-inputs">
+                <label>R (Ω)<input type="number" id="res3" value="0" min="0" max="47000" step="100" /></label>
+                <label>Pin<input type="number" id="pin3" value="32" min="0" max="39" /></label>
+              </div>
+            </div>
+          </div>
+
+          <div class="channel-bar">
+            <span id="activeBuzzerLabel">Канал Z1</span>
+            <select id="buzzerMode">
+              <option value="melody">Мелодия</option>
+              <option value="drums">Ударные (GM)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="box">
+          <div class="box-head">
+            <div class="box-title" id="tracksTitle">Дорожки (Z1)</div>
+            <div class="mini-btns">
+              <button type="button" id="allTracksBtn" disabled>Все</button>
+              <button type="button" id="noTracksBtn" disabled>Снять</button>
+            </div>
+          </div>
+          <div class="tracks" id="trackList"><div class="hint">Нет данных</div></div>
+        </div>
+
+        <div class="box">
+          <div class="box-head"><div class="box-title">Синтез и скетч</div></div>
+          <div class="row">
+            <label>Core
+              <select id="coreVer">
+                <option value="3">3.x (ledcAttach)</option>
+                <option value="2">2.x (ledcSetup)</option>
+              </select>
+            </label>
+            <label>R зуммера (Ω)<input type="number" id="baseR" value="100" min="16" max="2000" step="10" /></label>
+          </div>
+          <div class="row">
+            <label>Октава<input type="number" id="octave" value="0" min="-3" max="3" /></label>
+            <label>Темп (×)<input type="number" id="speed" value="1.0" min="0.25" max="3" step="0.05" /></label>
+          </div>
+          <div class="row">
+            <label>Пауза нот (мс)<input type="number" id="gap" value="0" min="0" max="120" step="2" /></label>
+            <label>Квант (тик)<input type="number" id="quantTicks" value="0" min="0" max="480" step="1" /></label>
+          </div>
+          <div class="row">
+            <label>Зациклить
+              <select id="loopPlay">
+                <option value="0">нет (в setup)</option>
+                <option value="1">да (в loop)</option>
+              </select>
+            </label>
+            <label>Повтор ноты
+              <select id="retrigMode">
+                <option value="1">разделять</option>
+                <option value="0">слитно</option>
+              </select>
+            </label>
+          </div>
+          <label class="check">
+            <input type="checkbox" id="topNoteOnly" checked />
+            <span>Брать верхнюю ноту при аккорде</span>
+          </label>
+        </div>
+      </aside>
+
+      <main class="main-col">
+        <section class="box">
+          <div class="player">
+            <button type="button" class="primary" id="playBtn" disabled>Играть</button>
+            <button type="button" id="stopBtn" disabled>Стоп</button>
+            <div class="bar" id="seekBar"><i id="progress"></i></div>
+            <div class="hint freq-readout" id="nowFreq">0 Hz</div>
+          </div>
+
+          <div class="meta">
+            <span id="statNotes">нот: 0</span>
+            <span id="statTime">длина: 0:00.0</span>
+            <span id="statRange">диапазон: —</span>
+          </div>
+        </section>
+
+        <section class="box">
+          <div class="sim-toolbar">
+            <div class="box-title">Симулятор ESP32 (LEDC + millis/micros)</div>
+            <div class="hint">только симуляция ESP32 LEDC</div>
+          </div>
+
+          <div class="sim-regs">
+            <span>MCU: <b>ESP32-WROOM-32</b></span>
+            <span>Core: <b id="regCore">3.x</b></span>
+            <span>LEDC res: <b>8-bit</b></span>
+            <span>micros(): <b id="regMicros">0 µs</b></span>
+            <span>loop ticks: <b id="regTicks">0</b></span>
+            <span>шаг: <b>~1 ms (delay(1))</b></span>
+          </div>
+
+          <div class="pin-grid" id="pinGrid">
+            <div class="pin-card" id="pinCard0">
+              <div class="pin-card-head">
+                <strong style="color:var(--z0)">Z1 · <span id="pGpio0">GPIO25</span></strong>
+                <span class="pin-badge" id="pBadge0">IDLE</span>
+              </div>
+              <div class="pin-led-row">
+                <span class="pin-led" id="pLed0"></span>
+                <div class="pin-meter"><i id="pBar0" style="background:var(--z0)"></i></div>
+                <span id="pCh0" style="color:var(--muted)">CH0</span>
+              </div>
+              <div class="pin-stat"><span>freq</span><b id="pFreq0">0 Hz</b></div>
+              <div class="pin-stat"><span>duty</span><b id="pDuty0">0 (0%)</b></div>
+              <div class="pin-stat"><span>V / I</span><b id="pElec0">3.30V / 33.0mA</b></div>
+            </div>
+            <div class="pin-card" id="pinCard1">
+              <div class="pin-card-head">
+                <strong style="color:var(--z1)">Z2 · <span id="pGpio1">GPIO26</span></strong>
+                <span class="pin-badge" id="pBadge1">IDLE</span>
+              </div>
+              <div class="pin-led-row">
+                <span class="pin-led" id="pLed1"></span>
+                <div class="pin-meter"><i id="pBar1" style="background:var(--z1)"></i></div>
+                <span id="pCh1" style="color:var(--muted)">CH1</span>
+              </div>
+              <div class="pin-stat"><span>freq</span><b id="pFreq1">0 Hz</b></div>
+              <div class="pin-stat"><span>duty</span><b id="pDuty1">0 (0%)</b></div>
+              <div class="pin-stat"><span>V / I</span><b id="pElec1">3.30V / 33.0mA</b></div>
+            </div>
+            <div class="pin-card" id="pinCard2">
+              <div class="pin-card-head">
+                <strong style="color:var(--z2)">Z3 · <span id="pGpio2">GPIO27</span></strong>
+                <span class="pin-badge" id="pBadge2">IDLE</span>
+              </div>
+              <div class="pin-led-row">
+                <span class="pin-led" id="pLed2"></span>
+                <div class="pin-meter"><i id="pBar2" style="background:var(--z2)"></i></div>
+                <span id="pCh2" style="color:var(--muted)">CH2</span>
+              </div>
+              <div class="pin-stat"><span>freq</span><b id="pFreq2">0 Hz</b></div>
+              <div class="pin-stat"><span>duty</span><b id="pDuty2">0 (0%)</b></div>
+              <div class="pin-stat"><span>V / I</span><b id="pElec2">3.30V / 33.0mA</b></div>
+            </div>
+            <div class="pin-card" id="pinCard3">
+              <div class="pin-card-head">
+                <strong style="color:var(--z3)">Z4 · <span id="pGpio3">GPIO32</span></strong>
+                <span class="pin-badge" id="pBadge3">IDLE</span>
+              </div>
+              <div class="pin-led-row">
+                <span class="pin-led" id="pLed3"></span>
+                <div class="pin-meter"><i id="pBar3" style="background:var(--z3)"></i></div>
+                <span id="pCh3" style="color:var(--muted)">CH3</span>
+              </div>
+              <div class="pin-stat"><span>freq</span><b id="pFreq3">0 Hz</b></div>
+              <div class="pin-stat"><span>duty</span><b id="pDuty3">0 (0%)</b></div>
+              <div class="pin-stat"><span>V / I</span><b id="pElec3">3.30V / 33.0mA</b></div>
+            </div>
+          </div>
+
+          <div class="scope-wrap">
+            <div class="scope-legend">
+              <span>Осциллограф LEDC (PWM Z1–Z4 + сумма)</span>
+              <div class="scope-dots">
+                <span class="scope-dot"><i style="background:var(--z0)"></i>Z1</span>
+                <span class="scope-dot"><i style="background:var(--z1)"></i>Z2</span>
+                <span class="scope-dot"><i style="background:var(--z2)"></i>Z3</span>
+                <span class="scope-dot"><i style="background:var(--z3)"></i>Z4</span>
+                <span class="scope-dot"><i style="background:#e6e4de"></i>SUM</span>
+              </div>
+            </div>
+            <canvas id="scopeCanvas"></canvas>
+          </div>
+
+          <div class="serial-box">
+            <div class="serial-head">
+              <span>Serial Monitor (115200 baud)</span>
+              <div class="mini-btns">
+                <button type="button" id="serialToggleBtn">Скрыть</button>
+                <button type="button" id="serialClearBtn">Очистить</button>
+              </div>
+            </div>
+            <div class="serial-log" id="serialLog"></div>
+          </div>
+        </section>
+
+        <section class="box">
+          <div class="box-head"><div class="box-title">Сгенерированный скетч (.ino)</div></div>
+          <pre id="codeOut">// Загрузите .mid или нажмите «Треки»</pre>
+          <div class="btns">
+            <button type="button" id="copyBtn" disabled>Копировать</button>
+            <button type="button" id="saveBtn" disabled>Скачать .ino</button>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="tracksModal" aria-hidden="true">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="tracksModalTitle">
+      <div class="modal-head">
+        <strong id="tracksModalTitle">Треки (папка midi/)</strong>
+        <button type="button" id="tracksModalClose">Закрыть</button>
+      </div>
+      <div class="modal-body" id="tracksModalBody">
+        <div class="modal-note">Загрузка списка…</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    "use strict";
+
+    const BUZZER_COUNT = 4;
+    const DRUM_NONE = 0, DRUM_KICK = 1, DRUM_SNARE = 2, DRUM_HAT = 3, DRUM_TOM = 4;
+    const Z_COLORS = ["#c89d54", "#5ca4d6", "#6ec28b", "#d47a6a"];
+
+    class Reader {
+      constructor(buf) { this.v = new DataView(buf); this.p = 0; }
+      get left() { return this.v.byteLength - this.p; }
+      u8() { return this.v.getUint8(this.p++); }
+      u16() { const n = this.v.getUint16(this.p); this.p += 2; return n; }
+      u32() { const n = this.v.getUint32(this.p); this.p += 4; return n; }
+      str(len) {
+        let s = "";
+        for (let i = 0; i < len && this.left > 0; i++) s += String.fromCharCode(this.u8());
+        return s;
+      }
+      vlq() {
+        let val = 0, count = 0;
+        while (this.left > 0 && count++ < 4) {
+          const b = this.u8();
+          val = (val << 7) | (b & 0x7f);
+          if (!(b & 0x80)) break;
+        }
+        return val;
+      }
+    }
+
+    function parseMidi(buf) {
+      if (!buf || buf.byteLength < 14) throw new Error("Файл слишком короткий");
+      const r = new Reader(buf);
+      if (r.str(4) !== "MThd") throw new Error("Не MIDI-файл");
+      const hdrLen = r.u32();
+      const format = r.u16();
+      const trackCount = r.u16();
+      const tpq = r.u16();
+      if (!tpq || (tpq & 0x8000)) throw new Error("SMPTE-тайминг не поддерживается");
+      r.p += Math.max(0, hdrLen - 6);
+
+      const tracks = [];
+      for (let t = 0; t < trackCount && r.left >= 8; t++) {
+        const id = r.str(4);
+        const len = r.u32();
+        const end = Math.min(r.v.byteLength, r.p + len);
+        if (id !== "MTrk") { r.p = end; continue; }
+
+        let tick = 0, running = 0, name = `Track ${t + 1}`;
+        const events = [];
+
+        while (r.p < end) {
+          tick += r.vlq();
+          if (r.p >= end) break;
+          let status = r.u8();
+          if (status < 0x80) { r.p--; status = running; }
+          else if (status < 0xf0) { running = status; }
+
+          if (status === 0xff) {
+            if (r.p >= end) break;
+            const type = r.u8();
+            const mLen = r.vlq();
+            const dataEnd = Math.min(end, r.p + mLen);
+            if (type === 0x03) {
+              const data = new Uint8Array(r.v.buffer, r.p, dataEnd - r.p);
+              name = new TextDecoder("utf-8", { fatal: false }).decode(data).trim() || name;
+            } else if (type === 0x51 && dataEnd - r.p === 3) {
+              const mpqn = (r.v.getUint8(r.p) << 16) | (r.v.getUint8(r.p + 1) << 8) | r.v.getUint8(r.p + 2);
+              if (mpqn > 0) events.push({ tick, type: "tempo", mpqn });
+            }
+            r.p = dataEnd;
+          } else if (status === 0xf0 || status === 0xf7) {
+            r.p = Math.min(end, r.p + r.vlq());
+          } else {
+            const kind = status & 0xf0;
+            const ch = status & 0x0f;
+            if (r.p >= end) break;
+            const d1 = r.u8();
+            const d2 = (kind === 0xc0 || kind === 0xd0 || r.p >= end) ? 0 : r.u8();
+            if (d1 <= 127) {
+              if (kind === 0x90) events.push({ tick, type: d2 > 0 ? "on" : "off", ch, note: d1 });
+              else if (kind === 0x80) events.push({ tick, type: "off", ch, note: d1 });
+            }
+          }
+        }
+        r.p = end;
+        const noteCount = events.filter(e => e.type === "on").length;
+        const isDrumTrack = events.some(e => e.type === "on" && e.ch === 9);
+        tracks.push({ index: t, name, events, noteCount, isDrumTrack, enabled: [false, false, false, false] });
+      }
+
+      const melodic = tracks.filter(tr => tr.noteCount > 0 && !tr.isDrumTrack);
+      const drums = tracks.filter(tr => tr.noteCount > 0 && tr.isDrumTrack);
+      melodic.forEach((tr, i) => { tr.enabled[Math.min(2, i)] = true; });
+      if (drums.length > 0) drums.forEach(tr => { tr.enabled[3] = true; });
+      return { format, tpq, tracks };
+    }
+
+    function resistorToGain(resOhm, baseOhm) {
+      const r = Math.max(0, Number(resOhm) || 0);
+      const base = Math.max(16, Number(baseOhm) || 100);
+      return base / (base + r);
+    }
+
+    function resistorToAudioGain(resOhm, baseOhm) {
+      const g = resistorToGain(resOhm, baseOhm);
+      return Math.pow(g, 0.65) * 0.28;
+    }
+
+    function gainToDb(gain) {
+      const db = 20 * Math.log10(Math.max(0.0001, gain));
+      return `${db.toFixed(1)} dB`;
+    }
+
+    function resistorToDuty(resOhm, baseOhm) {
+      const gain = resistorToGain(resOhm, baseOhm);
+      return Math.max(1, Math.min(128, Math.round(gain * 128)));
+    }
+
+    function midiToFreq(note, octaveShift) {
+      const n = Math.max(0, Math.min(127, note + octaveShift * 12));
+      return Math.round(440 * Math.pow(2, (n - 69) / 12));
+    }
+
+    function gmNoteToDrum(note) {
+      if (note === 35 || note === 36) return DRUM_KICK;
+      if (note === 38 || note === 40 || note === 37 || note === 39) return DRUM_SNARE;
+      if (note === 42 || note === 44 || note === 46 || note === 54 || note === 56) return DRUM_HAT;
+      return DRUM_TOM;
+    }
+
+    function drumName(code) {
+      if (code === DRUM_KICK) return "DRUM_KICK";
+      if (code === DRUM_SNARE) return "DRUM_SNARE";
+      if (code === DRUM_HAT) return "DRUM_HAT";
+      if (code === DRUM_TOM) return "DRUM_TOM";
+      return "DRUM_NONE";
+    }
+
+    function esp32DrumFreq(drum, elapsed_ms, tick_us) {
+      if (drum === DRUM_KICK) {
+        const f = elapsed_ms < 45 ? Math.floor(150 - elapsed_ms * 2) : 60;
+        return f < 55 ? 55 : f;
+      }
+      if (drum === DRUM_TOM) {
+        const f = elapsed_ms < 45 ? Math.floor(240 - elapsed_ms * 4) : 60;
+        return f < 60 ? 60 : f;
+      }
+      if (drum === DRUM_SNARE) {
+        if (elapsed_ms < 10) return Math.floor(220 - elapsed_ms * 11);
+        const h = Math.imul((tick_us >>> 0) ^ (Math.floor(elapsed_ms * 19) >>> 0), 2654435761) >>> 0;
+        return 1400 + (h % 2200);
+      }
+      if (drum === DRUM_HAT) {
+        const h = Math.imul(tick_us >>> 0, 1103515245) >>> 0;
+        return 5500 + (h % 3800);
+      }
+      return 0;
+    }
+
+    function buildTickTimeMap(allTempoEvents, tpq, speed) {
+      const tempos = allTempoEvents.slice().sort((a, b) => a.tick - b.tick);
+      const segments = [];
+      let curTick = 0, curMs = 0, mpqn = 500000;
+
+      for (const t of tempos) {
+        if (t.tick > curTick) {
+          segments.push({ startTick: curTick, startMs: curMs, mpqn });
+          curMs += ((t.tick - curTick) * mpqn) / (tpq * 1000) / speed;
+          curTick = t.tick;
+        }
+        mpqn = t.mpqn;
+      }
+      segments.push({ startTick: curTick, startMs: curMs, mpqn });
+
+      return (tick) => {
+        let lo = 0, hi = segments.length - 1;
+        while (lo < hi) {
+          const mid = (lo + hi + 1) >> 1;
+          if (segments[mid].startTick <= tick) lo = mid;
+          else hi = mid - 1;
+        }
+        const s = segments[lo];
+        return s.startMs + ((tick - s.startTick) * s.mpqn) / (tpq * 1000) / speed;
+      };
+    }
+
+    function pushAlignedSpan(out, item, absStartMs, absEndMs, state) {
+      const startInt = Math.max(state.cursorMs, Math.round(absStartMs));
+      const endInt = Math.round(absEndMs);
+      if (endInt <= startInt) return;
+
+      if (startInt > state.cursorMs) {
+        let gapLeft = startInt - state.cursorMs;
+        while (gapLeft > 0) {
+          const chunk = Math.min(gapLeft, 60000);
+          out.push({ kind: item.kind, drum: DRUM_NONE, freq: 0, startMs: state.cursorMs, endMs: state.cursorMs + chunk, dur: chunk });
+          state.cursorMs += chunk;
+          gapLeft -= chunk;
+        }
+      }
+
+      let left = endInt - state.cursorMs;
+      while (left > 0) {
+        const chunk = Math.min(left, 60000);
+        out.push({ ...item, startMs: state.cursorMs, endMs: state.cursorMs + chunk, dur: chunk });
+        state.cursorMs += chunk;
+        left -= chunk;
+      }
+    }
+
+    function buildDrumSequence(midi, zIdx, tickToMs, opts, maxTrackEndMs) {
+      const merged = [];
+      for (const tr of midi.tracks) {
+        if (!tr.enabled[zIdx]) continue;
+        for (const ev of tr.events) if (ev.type === "on") merged.push(ev);
+      }
+      if (!merged.length) return [];
+
+      const q = opts.quantTicks > 0 ? opts.quantTicks : 0;
+      const grouped = new Map();
+      for (const ev of merged) {
+        const tick = q > 0 ? Math.round(ev.tick / q) * q : ev.tick;
+        const ms = tickToMs(tick);
+        const drum = gmNoteToDrum(ev.note);
+        if (!grouped.has(tick)) grouped.set(tick, { ms, drum });
+        else grouped.get(tick).drum = Math.min(grouped.get(tick).drum, drum);
+      }
+
+      const entries = Array.from(grouped.values()).sort((a, b) => a.ms - b.ms);
+      const seq = [];
+      const state = { cursorMs: 0 };
+
+      for (let i = 0; i < entries.length; i++) {
+        const { ms, drum } = entries[i];
+        const nextMs = i + 1 < entries.length ? entries[i + 1].ms : Math.max(ms + 55, maxTrackEndMs);
+        const avail = Math.max(10, nextMs - ms);
+        const hitLen = Math.min(avail, drum === DRUM_KICK ? 50 : drum === DRUM_SNARE ? 65 : 22);
+        pushAlignedSpan(seq, { kind: "drum", drum, freq: 0 }, ms, ms + hitLen, state);
+      }
+      if (maxTrackEndMs > state.cursorMs) {
+        pushAlignedSpan(seq, { kind: "drum", drum: DRUM_NONE, freq: 0 }, state.cursorMs, maxTrackEndMs, state);
+      }
+      return seq;
+    }
+
+    function buildMelodySequence(midi, zIdx, tickToMs, opts, maxTrackEndMs) {
+      const merged = [];
+      for (const tr of midi.tracks) {
+        if (!tr.enabled[zIdx]) continue;
+        for (const ev of tr.events) if (ev.type !== "tempo") merged.push(ev);
+      }
+      if (!merged.length) return [];
+
+      const q = opts.quantTicks > 0 ? opts.quantTicks : 0;
+      const noteEvents = merged
+        .map(e => ({ tick: q > 0 ? Math.round(e.tick / q) * q : e.tick, type: e.type, note: e.note }))
+        .sort((a, b) => a.tick - b.tick || (a.type === "off" ? -1 : 1));
+
+      const groups = [];
+      for (const ev of noteEvents) {
+        const last = groups[groups.length - 1];
+        if (last && last.tick === ev.tick) last.items.push(ev);
+        else groups.push({ tick: ev.tick, items: [ev] });
+      }
+
+      const activeCounts = new Map();
+      const spans = [];
+      let prevTick = 0;
+
+      const pickActiveNote = () => {
+        let best = null;
+        for (const [note, cnt] of activeCounts.entries()) {
+          if (cnt <= 0) continue;
+          if (best === null) best = note;
+          else best = opts.topNoteOnly ? Math.max(best, note) : Math.min(best, note);
+        }
+        return best;
+      };
+
+      for (const g of groups) {
+        if (g.tick > prevTick) {
+          const note = pickActiveNote();
+          const startMs = tickToMs(prevTick);
+          const endMs = tickToMs(g.tick);
+          if (endMs > startMs) spans.push({ startMs, endMs, freq: note === null ? 0 : midiToFreq(note, opts.octave) });
+        }
+        const prevBest = pickActiveNote();
+        const hasOff = g.items.some(i => i.type === "off" && i.note === prevBest);
+        const hasOn = g.items.some(i => i.type === "on" && i.note === prevBest);
+        for (const it of g.items) {
+          const cur = activeCounts.get(it.note) || 0;
+          if (it.type === "on") activeCounts.set(it.note, cur + 1);
+          else activeCounts.set(it.note, Math.max(0, cur - 1));
+        }
+        const nextBest = pickActiveNote();
+        if (opts.retrigSameNote && prevBest !== null && prevBest === nextBest && hasOff && hasOn && spans.length) {
+          const last = spans[spans.length - 1];
+          const dur = last.endMs - last.startMs;
+          const splitMs = Math.min(opts.gap > 0 ? opts.gap : 8, dur * 0.25);
+          if (splitMs > 1) {
+            const origEnd = last.endMs;
+            last.endMs = origEnd - splitMs;
+            spans.push({ startMs: last.endMs, endMs: origEnd, freq: 0 });
+          }
+        }
+        prevTick = g.tick;
+      }
+
+      while (spans.length && spans[spans.length - 1].freq === 0) spans.pop();
+
+      const seq = [];
+      const state = { cursorMs: 0 };
+      for (let i = 0; i < spans.length; i++) {
+        const sp = spans[i];
+        const nextSp = spans[i + 1];
+        const durMs = sp.endMs - sp.startMs;
+        if (durMs <= 0) continue;
+        const sameNext = nextSp && sp.freq > 0 && nextSp.freq === sp.freq;
+        const cut = (sp.freq > 0 && opts.gap > 0 && durMs > opts.gap * 2 && (sameNext || opts.retrigSameNote)) ? opts.gap : 0;
+        if (cut > 0) {
+          pushAlignedSpan(seq, { kind: "tone", drum: DRUM_NONE, freq: sp.freq }, sp.startMs, sp.endMs - cut, state);
+          pushAlignedSpan(seq, { kind: "tone", drum: DRUM_NONE, freq: 0 }, sp.endMs - cut, sp.endMs, state);
+        } else {
+          pushAlignedSpan(seq, { kind: "tone", drum: DRUM_NONE, freq: sp.freq }, sp.startMs, sp.endMs, state);
+        }
+      }
+      if (maxTrackEndMs > state.cursorMs) {
+        pushAlignedSpan(seq, { kind: "tone", drum: DRUM_NONE, freq: 0 }, state.cursorMs, maxTrackEndMs, state);
+      }
+      return seq;
+    }
+
+    function buildAllSequences(midi, opts) {
+      const allTempos = [];
+      let maxTick = 0;
+      for (const tr of midi.tracks) {
+        for (const ev of tr.events) {
+          if (ev.tick > maxTick) maxTick = ev.tick;
+          if (ev.type === "tempo") allTempos.push(ev);
+        }
+      }
+      const tickToMs = buildTickTimeMap(allTempos, midi.tpq, Math.max(0.1, opts.speed));
+      const maxTrackEndMs = Math.round(tickToMs(maxTick));
+
+      const seqs = Array.from({ length: BUZZER_COUNT }, (_, z) =>
+        opts.modes[z] === "drums"
+          ? buildDrumSequence(midi, z, tickToMs, opts, maxTrackEndMs)
+          : buildMelodySequence(midi, z, tickToMs, opts, maxTrackEndMs)
+      );
+
+      const maxLenMs = Math.max(maxTrackEndMs, ...seqs.map(s => (s.length ? s[s.length - 1].endMs : 0)));
+      seqs.forEach((s, z) => {
+        if (!s.length) return;
+        const curEnd = s[s.length - 1].endMs;
+        if (maxLenMs > curEnd) {
+          const state = { cursorMs: curEnd };
+          pushAlignedSpan(s, { kind: opts.modes[z] === "drums" ? "drum" : "tone", drum: DRUM_NONE, freq: 0 }, curEnd, maxLenMs, state);
+        }
+      });
+      return seqs;
+    }
+
+    function formatMelodyBlock(tag, pin, rOhm, duty, seq) {
+      const lines = seq.map((n, i) => `${i % 6 === 0 ? "\n  " : " "}{${n.freq}, ${n.dur}},`);
+      return `constexpr int PIN_${tag} = ${pin}; // R = ${rOhm} Ohm\nconstexpr uint8_t DUTY_${tag} = ${duty}; // 8-bit (0..255)\nconst Note melody_${tag}[] PROGMEM = {${lines.join("")}\n};\nconstexpr size_t LEN_${tag} = sizeof(melody_${tag}) / sizeof(melody_${tag}[0]);`;
+    }
+
+    function formatDrumBlock(tag, pin, rOhm, duty, seq) {
+      const lines = seq.map((n, i) => `${i % 5 === 0 ? "\n  " : " "}{${drumName(n.drum)}, ${n.dur}},`);
+      return `constexpr int PIN_${tag} = ${pin}; // R = ${rOhm} Ohm\nconstexpr uint8_t DUTY_${tag} = ${duty}; // 8-bit (0..255)\nconst DrumStep drums_${tag}[] PROGMEM = {${lines.join("")}\n};\nconstexpr size_t LEN_DRUM_${tag} = sizeof(drums_${tag}) / sizeof(drums_${tag}[0]);`;
+    }
+
+    function generateSketch(seqs, opts) {
+      const active = seqs
+        .map((seq, i) => ({ idx: i, tag: `Z${i + 1}`, pin: opts.pins[i], rOhm: opts.resistors[i], duty: resistorToDuty(opts.resistors[i], opts.baseR), mode: opts.modes[i], seq }))
+        .filter(item => item.seq.length > 0);
+      if (!active.length) return "// Выберите хотя бы одну дорожку для Z1–Z4";
+
+      const wiringNote = active.map(a => `// ${a.tag}: GPIO ${a.pin} --[${a.rOhm} Ohm]-- Buzzer -- GND (duty=${a.duty}/255)`).join("\n");
+      const hasMelody = active.some(a => a.mode !== "drums");
+      const hasDrums = active.some(a => a.mode === "drums");
+      const structs = [
+        hasMelody ? "struct Note { uint16_t freq; uint16_t dur_ms; };" : "",
+        hasDrums ? "enum DrumType : uint8_t { DRUM_NONE = 0, DRUM_KICK = 1, DRUM_SNARE = 2, DRUM_HAT = 3, DRUM_TOM = 4 };\nstruct DrumStep { uint8_t drum; uint16_t dur_ms; };" : "",
+      ].filter(Boolean).join("\n\n");
+
+      const arraysCode = active.map(a => a.mode === "drums"
+        ? formatDrumBlock(a.tag, a.pin, a.rOhm, a.duty, a.seq)
+        : formatMelodyBlock(a.tag, a.pin, a.rOhm, a.duty, a.seq)).join("\n\n");
+
+      const isCore3 = opts.core === "3";
+      const setTone = isCore3
+        ? `void setTone(int pin, int ch, uint16_t freq, uint8_t duty) {
+  (void)ch;
+  if (freq == 0 || duty == 0) { ledcWrite(pin, 0); return; }
+  ledcWriteTone(pin, freq);
+  ledcWrite(pin, duty);
+}`
+        : `void setTone(int pin, int ch, uint16_t freq, uint8_t duty) {
+  (void)pin;
+  if (freq == 0 || duty == 0) { ledcWrite(ch, 0); return; }
+  ledcWriteTone(ch, freq);
+  ledcWrite(ch, duty);
+}`;
+
+      const drumHelper = hasDrums ? `uint16_t drumFreq(uint8_t drum, uint32_t elapsed_ms, uint32_t tick_us) {
+  if (drum == DRUM_KICK) {
+    uint16_t f = elapsed_ms < 45 ? (uint16_t)(150 - elapsed_ms * 2) : 60;
+    return f < 55 ? 55 : f;
+  }
+  if (drum == DRUM_TOM) {
+    uint16_t f = elapsed_ms < 45 ? (uint16_t)(240 - elapsed_ms * 4) : 60;
+    return f < 60 ? 60 : f;
+  }
+  if (drum == DRUM_SNARE) {
+    if (elapsed_ms < 10) return (uint16_t)(220 - elapsed_ms * 11);
+    return 1400 + ((tick_us * 2654435761UL) % 2200);
+  }
+  if (drum == DRUM_HAT) return 5500 + ((tick_us * 1103515245UL) % 3800);
+  return 0;
+}
+
+uint8_t drumDuty(uint8_t drum, uint32_t elapsed_ms, uint8_t baseDuty) {
+  if (drum == DRUM_SNARE && elapsed_ms >= 10) {
+    uint32_t decay = elapsed_ms - 10;
+    if (decay >= 55) return 0;
+    return (uint8_t)((uint32_t)baseDuty * (55 - decay) / 55);
+  }
+  if (drum == DRUM_HAT) {
+    if (elapsed_ms >= 22) return 0;
+    return (uint8_t)((uint32_t)baseDuty * (22 - elapsed_ms) / 22);
+  }
+  return baseDuty;
+}` : "";
+
+      const initLines = active.map(a => isCore3
+        ? `  ledcAttach(PIN_${a.tag}, 1000, 8);`
+        : `  ledcSetup(${a.idx}, 1000, 8);\n  ledcAttachPin(PIN_${a.tag}, ${a.idx});`).join("\n");
+
+      const stateVars = active.map(a => [
+        `  size_t idx_${a.tag} = 0;`,
+        `  uint32_t next_us_${a.tag} = start_us;`,
+        `  uint32_t seg_start_us_${a.tag} = start_us;`,
+        `  uint32_t last_drum_us_${a.tag} = 0;`,
+        `  uint16_t cur_val_${a.tag} = 0;`,
+        `  bool stopped_${a.tag} = false;`
+      ].join("\n")).join("\n");
+
+      const stepBlocks = active.map(a => {
+        if (a.mode === "drums") {
+          return `    while (idx_${a.tag} < LEN_DRUM_${a.tag} && (int32_t)(now_us - next_us_${a.tag}) >= 0) {
+      cur_val_${a.tag} = pgm_read_byte(&drums_${a.tag}[idx_${a.tag}].drum);
+      uint32_t dur_us = (uint32_t)pgm_read_word(&drums_${a.tag}[idx_${a.tag}].dur_ms) * 1000UL;
+      seg_start_us_${a.tag} = next_us_${a.tag};
+      next_us_${a.tag} += dur_us;
+      last_drum_us_${a.tag} = 0;
+      idx_${a.tag}++;
+    }
+    if (idx_${a.tag} < LEN_DRUM_${a.tag} || (int32_t)(now_us - next_us_${a.tag}) < 0) {
+      stopped_${a.tag} = false;
+      if (cur_val_${a.tag} == DRUM_NONE) {
+        if (last_drum_us_${a.tag} == 0) {
+          setTone(PIN_${a.tag}, ${a.idx}, 0, 0);
+          last_drum_us_${a.tag} = now_us ? now_us : 1;
+        }
+      } else if (last_drum_us_${a.tag} == 0 || (uint32_t)(now_us - last_drum_us_${a.tag}) >= 2000UL) {
+        uint32_t el_ms = (uint32_t)(now_us - seg_start_us_${a.tag}) / 1000UL;
+        uint16_t df = drumFreq(cur_val_${a.tag}, el_ms, now_us);
+        uint8_t dd = drumDuty(cur_val_${a.tag}, el_ms, DUTY_${a.tag});
+        setTone(PIN_${a.tag}, ${a.idx}, df, df ? dd : 0);
+        last_drum_us_${a.tag} = now_us ? now_us : 1;
+      }
+    } else if (!stopped_${a.tag}) {
+      setTone(PIN_${a.tag}, ${a.idx}, 0, 0);
+      stopped_${a.tag} = true;
+    }`;
+        }
+        return `    bool changed_${a.tag} = false;
+    while (idx_${a.tag} < LEN_${a.tag} && (int32_t)(now_us - next_us_${a.tag}) >= 0) {
+      cur_val_${a.tag} = pgm_read_word(&melody_${a.tag}[idx_${a.tag}].freq);
+      uint32_t dur_us = (uint32_t)pgm_read_word(&melody_${a.tag}[idx_${a.tag}].dur_ms) * 1000UL;
+      next_us_${a.tag} += dur_us;
+      idx_${a.tag}++;
+      changed_${a.tag} = true;
+    }
+    if (changed_${a.tag}) {
+      stopped_${a.tag} = (cur_val_${a.tag} == 0);
+      setTone(PIN_${a.tag}, ${a.idx}, cur_val_${a.tag}, cur_val_${a.tag} ? DUTY_${a.tag} : 0);
+    } else if (!stopped_${a.tag} && idx_${a.tag} >= LEN_${a.tag} && (int32_t)(now_us - next_us_${a.tag}) >= 0) {
+      setTone(PIN_${a.tag}, ${a.idx}, 0, 0);
+      stopped_${a.tag} = true;
+    }`;
+      }).join("\n");
+
+      const doneCond = active.map(a =>
+        `(idx_${a.tag} >= ${a.mode === "drums" ? `LEN_DRUM_${a.tag}` : `LEN_${a.tag}`} && (int32_t)(now_us - next_us_${a.tag}) >= 0)`
+      ).join(" && ");
+      const stopAll = active.map(a => `  setTone(PIN_${a.tag}, ${a.idx}, 0, 0);`).join("\n");
+
+      return `#include <Arduino.h>\n${wiringNote}\n\n${structs}\n\n${arraysCode}\n\n${setTone}${drumHelper ? "\n\n" + drumHelper : ""}\n\nvoid playAllBuzzers() {\n  uint32_t start_us = micros();\n${stateVars}\n  while (true) {\n    uint32_t now_us = micros();\n${stepBlocks}\n    if (${doneCond}) break;\n    delay(1);\n  }\n${stopAll}\n}\n\nvoid setup() {\n${initLines}\n${opts.loop ? "" : "  playAllBuzzers();"}\n}\n\nvoid loop() {\n${opts.loop ? "  playAllBuzzers();" : ""}\n}\n`;
+    }
+
+    function formatTime(ms) {
+      const sec = Math.max(0, ms) / 1000;
+      return `${Math.floor(sec / 60)}:${(sec % 60).toFixed(1).padStart(4, "0")}`;
+    }
+
+    const $ = (id) => document.getElementById(id);
+
+    let currentMidi = null, currentSeqs = [[], [], [], []], buzzerModes = ["melody", "melody", "melody", "drums"];
+    let activeBuzzer = 0, audioCtx = null, voices = [], rafId = 0, playing = false, startOffsetMs = 0, totalMs = 0, playToken = 0;
+    let simTimerId = null;
+    let serialLines = [];
+
+    const espState = {
+      nowUs: 0,
+      loopTicks: 0,
+      startPerfMs: 0,
+      startOffsetUs: 0,
+      ch: Array.from({ length: BUZZER_COUNT }, () => ({
+        idx: 0, nextUs: 0, segStartUs: 0, curVal: 0, freq: 0, duty: 0, modeLabel: "IDLE", phase: 0, lastLogVal: -1
+      }))
+    };
+
+    function serialPrint(msg) {
+      const tMs = Math.floor(espState.nowUs / 1000);
+      serialLines.push(`[${String(tMs).padStart(6, "0")}ms] ${msg}`);
+      if (serialLines.length > 80) serialLines.shift();
+      const el = $("serialLog");
+      el.textContent = serialLines.join("\n");
+      el.scrollTop = el.scrollHeight;
+    }
+
+    function getOpts() {
+      const baseR = Math.max(16, Number($("baseR").value) || 100);
+      const resistors = [0, 1, 2, 3].map(i => Math.max(0, Number($(`res${i}`).value) || 0));
+      const pins = [0, 1, 2, 3].map(i => Math.max(0, Math.min(39, Number($(`pin${i}`).value) || 25)));
+      resistors.forEach((r, i) => {
+        const gain = resistorToGain(r, baseR);
+        $(`db${i}`).textContent = gainToDb(gain);
+        const vBuzz = 3.3 * gain;
+        const iMa = (3.3 / (baseR + r)) * 1000;
+        $(`pGpio${i}`).textContent = `GPIO${pins[i]}`;
+        $(`pElec${i}`).textContent = `${vBuzz.toFixed(2)}V / ${iMa.toFixed(1)}mA`;
+      });
+      $("regCore").textContent = $("coreVer").value === "3" ? "3.x" : "2.x";
+      return {
+        core: $("coreVer").value,
+        baseR,
+        resistors,
+        pins,
+        modes: buzzerModes.slice(),
+        octave: Number($("octave").value) || 0,
+        speed: Math.max(0.1, Number($("speed").value) || 1),
+        gap: Math.max(0, Number($("gap").value) || 0),
+        quantTicks: Math.max(0, Number($("quantTicks").value) || 0),
+        topNoteOnly: $("topNoteOnly").checked,
+        retrigSameNote: $("retrigMode").value === "1",
+        loop: $("loopPlay").value === "1"
+      };
+    }
+
+    function updatePinCardsUi() {
+      const opts = getOpts();
+      for (let i = 0; i < BUZZER_COUNT; i++) {
+        const st = espState.ch[i];
+        const badge = $(`pBadge${i}`);
+        badge.textContent = st.modeLabel;
+        badge.className = "pin-badge" + (st.modeLabel === "TONE" ? " tone" : st.modeLabel === "DRUM" ? " drum" : "");
+        const pct = Math.round((st.duty / 255) * 100);
+        $(`pFreq${i}`).textContent = `${st.freq} Hz`;
+        $(`pDuty${i}`).textContent = `${st.duty} (${pct}%)`;
+        const bar = $(`pBar${i}`);
+        bar.style.width = st.freq > 0 ? `${Math.min(100, Math.max(6, (st.duty / 128) * 100))}%` : "0%";
+        const led = $(`pLed${i}`);
+        led.style.background = st.freq > 0 ? Z_COLORS[i] : "#2b2e33";
+        led.style.boxShadow = st.freq > 0 ? `0 0 6px ${Z_COLORS[i]}` : "none";
+      }
+      $("regMicros").textContent = `${Math.floor(espState.nowUs).toLocaleString("ru-RU")} µs`;
+      $("regTicks").textContent = String(espState.loopTicks);
+      $("regCore").textContent = opts.core === "3" ? "3.x" : "2.x";
+    }
+
+    function applyLiveVoiceGains() {
+      if (!playing || !audioCtx || !voices.length) return;
+      const opts = getOpts();
+      const now = audioCtx.currentTime;
+      for (const v of voices) {
+        const duty = resistorToDuty(opts.resistors[v.zIdx], opts.baseR);
+        v.baseDuty = duty;
+        v.level = resistorToAudioGain(opts.resistors[v.zIdx], opts.baseR);
+        if (v.activeFreq > 0 && buzzerModes[v.zIdx] !== "drums") {
+          try { v.gain.gain.setValueAtTime(v.level, now); } catch {}
+        }
+      }
+    }
+
+    function syncActiveChannelUi() {
+      $("activeBuzzerLabel").textContent = `Канал Z${activeBuzzer + 1}`;
+      $("tracksTitle").textContent = `Дорожки (Z${activeBuzzer + 1})`;
+      $("buzzerMode").value = buzzerModes[activeBuzzer];
+      document.querySelectorAll(".mixer-card").forEach(card => card.classList.toggle("active", Number(card.dataset.z) === activeBuzzer));
+    }
+
+    function renderTracks() {
+      const box = $("trackList");
+      if (!currentMidi) {
+        box.innerHTML = `<div class="hint">Нет данных</div>`;
+        $("allTracksBtn").disabled = true; $("noTracksBtn").disabled = true;
+        return;
+      }
+      $("allTracksBtn").disabled = false; $("noTracksBtn").disabled = false;
+      box.innerHTML = "";
+      currentMidi.tracks.forEach((tr) => {
+        const row = document.createElement("label");
+        row.className = "track-item";
+        const left = document.createElement("div");
+        left.className = "track-left";
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = tr.enabled[activeBuzzer];
+        cb.addEventListener("change", () => { tr.enabled[activeBuzzer] = cb.checked; rebuild(); });
+        const title = document.createElement("span");
+        title.textContent = tr.isDrumTrack ? `${tr.name} [GM]` : tr.name;
+        const small = document.createElement("small");
+        small.textContent = `${tr.noteCount} н.`;
+        left.append(cb, title);
+        row.append(left, small);
+        box.appendChild(row);
+      });
+    }
+
+    function rebuild() {
+      stopAudio();
+      const opts = getOpts();
+      if (!currentMidi) return;
+      currentSeqs = buildAllSequences(currentMidi, opts);
+      totalMs = Math.max(0, ...currentSeqs.map(seq => (seq.length ? seq[seq.length - 1].endMs : 0)));
+      $("codeOut").textContent = generateSketch(currentSeqs, opts);
+
+      const tones = currentSeqs.flat().filter(n => n.kind === "tone" && n.freq > 0);
+      const drums = currentSeqs.flat().filter(n => n.kind === "drum" && n.drum !== DRUM_NONE);
+      const minF = tones.length ? Math.min(...tones.map(n => n.freq)) : 0;
+      const maxF = tones.length ? Math.max(...tones.map(n => n.freq)) : 0;
+      const activeCount = currentSeqs.filter(seq => seq.length > 0).length;
+
+      $("statNotes").textContent = `нот: ${tones.length} · уд: ${drums.length} (Z:${activeCount})`;
+      $("statTime").textContent = `длина: ${formatTime(totalMs)}`;
+      $("statRange").textContent = tones.length ? `диапазон: ${minF}–${maxF} Hz` : (drums.length ? "диапазон: drums" : "диапазон: —");
+
+      const hasData = (tones.length > 0 || drums.length > 0) && totalMs > 0;
+      $("playBtn").disabled = !hasData; $("copyBtn").disabled = !hasData; $("saveBtn").disabled = !hasData;
+      $("progress").style.width = "0%";
+      startOffsetMs = 0;
+      updatePinCardsUi();
+    }
+
+    const scopeCanvas = $("scopeCanvas");
+    const scopeCtx = scopeCanvas.getContext("2d");
+
+    function resizeScope() {
+      const rect = scopeCanvas.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      scopeCanvas.width = Math.max(100, Math.floor((rect.width || 300) * dpr));
+      scopeCanvas.height = Math.max(80, Math.floor((rect.height || 132) * dpr));
+    }
+
+    function drawScope() {
+      const w = scopeCanvas.width, h = scopeCanvas.height;
+      if (!w || !h) return;
+      scopeCtx.clearRect(0, 0, w, h);
+      scopeCtx.strokeStyle = "rgba(46, 50, 56, 0.55)";
+      scopeCtx.lineWidth = 1;
+      const rows = 5, rowH = h / rows;
+      for (let i = 1; i < rows; i++) {
+        scopeCtx.beginPath(); scopeCtx.moveTo(0, i * rowH); scopeCtx.lineTo(w, i * rowH); scopeCtx.stroke();
+      }
+      const samples = 220, windowSec = 0.008, sumBuf = new Float32Array(samples);
+      for (let c = 0; c < BUZZER_COUNT; c++) {
+        const st = espState.ch[c];
+        const yBase = c * rowH + rowH * 0.8, amp = rowH * 0.62;
+        const dutyFrac = st.freq > 0 ? Math.max(0.03, Math.min(0.97, st.duty / 255)) : 0;
+        scopeCtx.strokeStyle = Z_COLORS[c]; scopeCtx.lineWidth = 1.6; scopeCtx.beginPath();
+        for (let s = 0; s < samples; s++) {
+          const x = (s / (samples - 1)) * w;
+          let high = 0;
+          if (st.freq > 0) high = (((st.phase + (s / samples) * windowSec * st.freq) % 1) < dutyFrac) ? 1 : 0;
+          sumBuf[s] += high * (st.duty / 255);
+          const y = yBase - high * amp;
+          if (s === 0) scopeCtx.moveTo(x, y); else scopeCtx.lineTo(x, y);
+        }
+        scopeCtx.stroke();
+        if (st.freq > 0) st.phase = (st.phase + 0.0007 * st.freq) % 1;
+      }
+      const sumBase = 4 * rowH + rowH * 0.82, sumAmp = rowH * 0.58;
+      scopeCtx.strokeStyle = "#e6e4de"; scopeCtx.lineWidth = 1.6; scopeCtx.beginPath();
+      for (let s = 0; s < samples; s++) {
+        const x = (s / (samples - 1)) * w;
+        const y = sumBase - Math.min(1, sumBuf[s] / 1.4) * sumAmp;
+        if (s === 0) scopeCtx.moveTo(x, y); else scopeCtx.lineTo(x, y);
+      }
+      scopeCtx.stroke();
+    }
+
+    function stopAudio() {
+      playToken++; playing = false;
+      if (simTimerId) { clearInterval(simTimerId); simTimerId = null; }
+      cancelAnimationFrame(rafId);
+      for (const v of voices) {
+        try { v.gain.gain.cancelScheduledValues(0); v.node.stop(); v.node.disconnect(); v.gain.disconnect(); } catch {}
+      }
+      voices = [];
+      for (let i = 0; i < BUZZER_COUNT; i++) { espState.ch[i].freq = 0; espState.ch[i].duty = 0; espState.ch[i].modeLabel = "IDLE"; }
+      $("playBtn").textContent = "Играть"; $("stopBtn").disabled = true; $("nowFreq").textContent = "0 Hz";
+      updatePinCardsUi(); drawScope();
+    }
+
+    function createNoiseBuffer(ctx) {
+      const buf = ctx.createBuffer(1, ctx.sampleRate * 0.25, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      return buf;
+    }
+
+    function findSegmentIndexAtMs(seq, ms) {
+      let lo = 0, hi = seq.length - 1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1, s = seq[mid];
+        if (ms < s.startMs) hi = mid - 1; else if (ms >= s.endMs) lo = mid + 1; else return mid;
+      }
+      return seq.length;
+    }
+
+    async function playFromMs(offsetMs) {
+      if (totalMs <= 0) return;
+      stopAudio();
+      const token = playToken; playing = true;
+      startOffsetMs = Math.max(0, Math.min(totalMs, offsetMs));
+      $("playBtn").textContent = "Пауза"; $("stopBtn").disabled = false;
+
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === "suspended") await audioCtx.resume();
+      if (!playing || token !== playToken) return;
+
+      const opts = getOpts();
+      const noiseBuf = createNoiseBuffer(audioCtx);
+      const now = audioCtx.currentTime;
+
+      espState.startPerfMs = performance.now();
+      espState.startOffsetUs = startOffsetMs * 1000;
+      espState.nowUs = espState.startOffsetUs;
+      espState.loopTicks = 0;
+
+      serialPrint(`--- ESP32 boot (Core ${opts.core}.x, LEDC 8-bit) ---`);
+      voices = [];
+
+      for (let z = 0; z < BUZZER_COUNT; z++) {
+        const seq = currentSeqs[z];
+        const ch = espState.ch[z];
+        ch.lastLogVal = -1;
+        if (!seq.length) { ch.idx = 0; ch.nextUs = 0; ch.segStartUs = 0; ch.curVal = 0; ch.freq = 0; ch.duty = 0; ch.modeLabel = "IDLE"; continue; }
+        const isDrum = buzzerModes[z] === "drums";
+        const segIdx = findSegmentIndexAtMs(seq, startOffsetMs);
+        const seg = segIdx < seq.length ? seq[segIdx] : null;
+        if (seg) { ch.idx = segIdx + 1; ch.curVal = isDrum ? seg.drum : seg.freq; ch.segStartUs = seg.startMs * 1000; ch.nextUs = seg.endMs * 1000; }
+        else { ch.idx = seq.length; ch.curVal = 0; ch.segStartUs = totalMs * 1000; ch.nextUs = totalMs * 1000; }
+
+        const duty = resistorToDuty(opts.resistors[z], opts.baseR);
+        const level = resistorToAudioGain(opts.resistors[z], opts.baseR);
+
+        const gain = audioCtx.createGain();
+        gain.gain.setValueAtTime(0, now);
+        gain.connect(audioCtx.destination);
+
+        if (isDrum) {
+          const src = audioCtx.createBufferSource();
+          src.buffer = noiseBuf; src.loop = true;
+          const filter = audioCtx.createBiquadFilter();
+          filter.type = "bandpass";
+          src.connect(filter).connect(gain);
+          src.start(now);
+          voices.push({ zIdx: z, node: src, filter, gain, mode: "drum", level, baseDuty: duty, activeFreq: 0, lastDrumSeg: -1 });
+        } else {
+          const osc = audioCtx.createOscillator();
+          osc.type = "square";
+          osc.connect(gain);
+          osc.start(now);
+          voices.push({ zIdx: z, node: osc, filter: null, gain, mode: "tone", level, baseDuty: duty, activeFreq: 0, lastDrumSeg: -1 });
+        }
+      }
+
+      simTimerId = setInterval(() => {
+        if (!playing || token !== playToken) return;
+        const curOpts = getOpts();
+        const elapsedMs = performance.now() - espState.startPerfMs;
+        espState.nowUs = espState.startOffsetUs + elapsedMs * 1000;
+        espState.loopTicks++;
+
+        if (espState.nowUs >= totalMs * 1000) {
+          $("progress").style.width = "100%"; startOffsetMs = 0;
+          serialPrint("playAllBuzzers() done."); stopAudio(); return;
+        }
+
+        const audioNow = audioCtx.currentTime;
+        const activeFreqs = [];
+        let hasDrum = false;
+
+        for (let z = 0; z < BUZZER_COUNT; z++) {
+          const seq = currentSeqs[z];
+          if (!seq.length) continue;
+          const ch = espState.ch[z];
+          const isDrum = buzzerModes[z] === "drums";
+
+          while (ch.idx < seq.length && espState.nowUs >= ch.nextUs) {
+            const item = seq[ch.idx];
+            ch.curVal = isDrum ? item.drum : item.freq;
+            ch.segStartUs = ch.nextUs;
+            ch.nextUs += item.dur * 1000;
+            ch.idx++;
+
+            if (ch.curVal !== ch.lastLogVal && ch.curVal > 0) {
+              ch.lastLogVal = ch.curVal;
+              const d = resistorToDuty(curOpts.resistors[z], curOpts.baseR);
+              if (isDrum) serialPrint(`Z${z + 1} DRUM ${drumName(ch.curVal)} duty=${d}`);
+              else serialPrint(`Z${z + 1} ledcWriteTone(GPIO${curOpts.pins[z]}, ${ch.curVal}) duty=${d}`);
+            }
+          }
+
+          let outFreq = 0, outDuty = 0, env = 1;
+          const baseDuty = resistorToDuty(curOpts.resistors[z], curOpts.baseR);
+
+          if (ch.curVal > 0 && espState.nowUs < ch.nextUs) {
+            if (isDrum) {
+              const elMs = Math.max(0, (espState.nowUs - ch.segStartUs) / 1000);
+              if (ch.curVal === DRUM_SNARE) env = elMs < 10 ? 1.0 : Math.max(0, Math.exp(-(elMs - 10) / 18));
+              else if (ch.curVal === DRUM_HAT) env = Math.max(0, Math.exp(-elMs / 9));
+              else env = Math.max(0, 1 - elMs / 55);
+              outFreq = esp32DrumFreq(ch.curVal, elMs, Math.floor(espState.nowUs));
+              outDuty = Math.round(baseDuty * env);
+              ch.modeLabel = outFreq > 0 && outDuty > 0 ? "DRUM" : "IDLE";
+              hasDrum = true;
+            } else {
+              outFreq = ch.curVal; outDuty = baseDuty; ch.modeLabel = "TONE"; activeFreqs.push(outFreq);
+            }
+          } else {
+            ch.modeLabel = "IDLE"; ch.curVal = 0;
+          }
+
+          ch.freq = outFreq; ch.duty = outDuty;
+
+          const v = voices.find(x => x.zIdx === z);
+          if (v) {
+            v.activeFreq = outFreq;
+            if (v.mode === "drum") {
+              if (ch.curVal === DRUM_KICK) { v.filter.type = "lowpass"; v.filter.frequency.setValueAtTime(160, audioNow); v.gain.gain.setTargetAtTime(v.level * 1.3, audioNow, 0.003); }
+              else if (ch.curVal === DRUM_SNARE) { v.filter.type = "bandpass"; v.filter.frequency.setValueAtTime(1900, audioNow); v.filter.Q.setValueAtTime(1.1, audioNow); v.gain.gain.setValueAtTime(v.level * env * 1.5, audioNow); }
+              else if (ch.curVal === DRUM_HAT) { v.filter.type = "highpass"; v.filter.frequency.setValueAtTime(6500, audioNow); v.gain.gain.setValueAtTime(v.level * env * 0.9, audioNow); }
+              else if (ch.curVal === DRUM_TOM) { v.filter.type = "lowpass"; v.filter.frequency.setValueAtTime(260, audioNow); v.gain.gain.setValueAtTime(v.level * env * 1.3, audioNow); }
+              else v.gain.gain.setValueAtTime(0, audioNow);
+            } else {
+              if (outFreq > 0 && outDuty > 0) {
+                v.node.frequency.setValueAtTime(outFreq, audioNow);
+                v.gain.gain.setValueAtTime(v.level, audioNow);
+              } else {
+                v.gain.gain.setValueAtTime(0, audioNow);
+              }
+            }
+          }
+        }
+
+        $("nowFreq").textContent = activeFreqs.length ? `${Math.max(...activeFreqs)} Hz` : (hasDrum ? "DRUM" : "—");
+      }, 2);
+
+      const uiTick = () => {
+        if (!playing || token !== playToken) return;
+        $("progress").style.width = `${Math.min(100, ((espState.nowUs / 1000) / totalMs) * 100)}%`;
+        updatePinCardsUi(); drawScope();
+        rafId = requestAnimationFrame(uiTick);
+      };
+      rafId = requestAnimationFrame(uiTick);
+    }
+
+    async function loadBuffer(buf, title) {
+      try {
+        currentMidi = parseMidi(buf);
+        $("fileInfo").textContent = title;
+        $("status").textContent = `дорожек: ${currentMidi.tracks.length}, tpq: ${currentMidi.tpq}`;
+        renderTracks(); rebuild();
+        serialPrint(`Loaded MIDI: ${title} (${currentMidi.tracks.length} tracks)`);
+      } catch (err) { $("status").textContent = err.message; }
+    }
+
+    // --- Модальное окно «Треки» из папки midi/ ---
+    async function fetchMidiFileList() {
+      try {
+        const res = await fetch("midi/index.json", { cache: "no-store" });
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data)) {
+            const list = data.filter(x => typeof x === "string" && /\.(mid|midi)$/i.test(x));
+            if (list.length) return list.map(name => ({ name, url: `midi/${encodeURIComponent(name).replace(/%2F/gi, "/")}` }));
+          }
+        }
+      } catch {}
+
+      const res = await fetch("midi/", { cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const html = await res.text();
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      const seen = new Set();
+      const files = [];
+      for (const a of doc.querySelectorAll("a[href]")) {
+        const href = a.getAttribute("href") || "";
+        const clean = href.split("#")[0].split("?")[0];
+        if (!/\.(mid|midi)$/i.test(clean)) continue;
+        const name = decodeURIComponent(clean.replace(/.*\//, ""));
+        if (!name || seen.has(name)) continue;
+        seen.add(name);
+        files.push({ name, url: clean.startsWith("http") || clean.startsWith("/") || clean.startsWith("midi/") ? clean : `midi/${clean}` });
+      }
+      files.sort((a, b) => a.name.localeCompare(b.name, "ru"));
+      return files;
+    }
+
+    function closeTracksModal() {
+      const modal = $("tracksModal");
+      modal.classList.remove("open");
+      modal.setAttribute("aria-hidden", "true");
+    }
+
+    async function openTracksModal() {
+      const modal = $("tracksModal");
+      const body = $("tracksModalBody");
+      modal.classList.add("open");
+      modal.setAttribute("aria-hidden", "false");
+      body.innerHTML = `<div class="modal-note">Чтение папки midi/…</div>`;
+
+      try {
+        const files = await fetchMidiFileList();
+        if (!files.length) {
+          body.innerHTML = `<div class="modal-note">В папке midi/ не найдено файлов .mid / .midi.</div>`;
+          return;
+        }
+        body.innerHTML = "";
+        for (const f of files) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "midi-file-btn";
+          btn.textContent = f.name;
+          btn.addEventListener("click", async () => {
+            btn.disabled = true;
+            try {
+              const r = await fetch(f.url);
+              if (!r.ok) throw new Error(`HTTP ${r.status}`);
+              await loadBuffer(await r.arrayBuffer(), f.name);
+              closeTracksModal();
+            } catch (err) {
+              $("status").textContent = `Ошибка загрузки ${f.name}: ${err.message}`;
+              btn.disabled = false;
+            }
+          });
+          body.appendChild(btn);
+        }
+      } catch (err) {
+        body.innerHTML = `<div class="modal-note">Не удалось получить список файлов из midi/ (${err.message}).<br><br>Запустите index.html через локальный сервер (например: <code>python -m http.server</code>) или добавьте <code>midi/index.json</code> с массивом имён файлов.</div>`;
+      }
+    }
+
+    document.querySelectorAll(".mixer-card").forEach(card => {
+      card.addEventListener("click", (e) => {
+        if (e.target.tagName === "INPUT" || e.target.tagName === "LABEL") return;
+        activeBuzzer = Number(card.dataset.z) || 0;
+        syncActiveChannelUi(); renderTracks();
+      });
+    });
+
+    $("buzzerMode").addEventListener("change", () => { buzzerModes[activeBuzzer] = $("buzzerMode").value; rebuild(); });
+    $("fileInput").addEventListener("change", async (e) => { const f = e.target.files[0]; if (f) await loadBuffer(await f.arrayBuffer(), f.name); e.target.value = ""; });
+
+    const drop = $("dropZone");
+    ["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+    ["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
+    drop.addEventListener("drop", async (e) => { const f = e.dataTransfer.files[0]; if (f) await loadBuffer(await f.arrayBuffer(), f.name); });
+
+    $("tracksModalBtn").addEventListener("click", openTracksModal);
+    $("tracksModalClose").addEventListener("click", closeTracksModal);
+    $("tracksModal").addEventListener("click", (e) => { if (e.target === $("tracksModal")) closeTracksModal(); });
+    window.addEventListener("keydown", (e) => { if (e.key === "Escape") closeTracksModal(); });
+
+    $("allTracksBtn").addEventListener("click", () => { if (!currentMidi) return; currentMidi.tracks.forEach(tr => { tr.enabled[activeBuzzer] = true; }); renderTracks(); rebuild(); });
+    $("noTracksBtn").addEventListener("click", () => { if (!currentMidi) return; currentMidi.tracks.forEach(tr => { tr.enabled[activeBuzzer] = false; }); renderTracks(); rebuild(); });
+
+    const paramIds = ["coreVer", "baseR", "res0", "res1", "res2", "res3", "pin0", "pin1", "pin2", "pin3", "octave", "speed", "gap", "quantTicks", "topNoteOnly", "retrigMode", "loopPlay"];
+    paramIds.forEach(id => {
+      $(id).addEventListener("change", rebuild);
+      if ($(id).type === "number") {
+        $(id).addEventListener("input", () => {
+          getOpts();
+          if (id === "baseR" || id.startsWith("res")) applyLiveVoiceGains();
+        });
+      }
+    });
+
+    $("playBtn").addEventListener("click", () => {
+      if (playing) { startOffsetMs = espState.nowUs / 1000; stopAudio(); }
+      else playFromMs(startOffsetMs >= totalMs ? 0 : startOffsetMs);
+    });
+
+    $("stopBtn").addEventListener("click", () => { startOffsetMs = 0; $("progress").style.width = "0%"; stopAudio(); });
+    $("seekBar").addEventListener("click", (e) => {
+      if (totalMs <= 0) return;
+      const rect = e.currentTarget.getBoundingClientRect();
+      playFromMs(Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) * totalMs);
+    });
+
+    $("serialClearBtn").addEventListener("click", () => { serialLines = []; $("serialLog").textContent = ""; });
+    $("serialToggleBtn").addEventListener("click", () => {
+      const el = $("serialLog"); const hidden = el.style.display === "none";
+      el.style.display = hidden ? "block" : "none";
+      $("serialToggleBtn").textContent = hidden ? "Скрыть" : "Показать";
+    });
+
+    $("copyBtn").addEventListener("click", async () => { try { await navigator.clipboard.writeText($("codeOut").textContent); $("status").textContent = "Скопировано"; } catch { $("status").textContent = "Не удалось скопировать"; } });
+    $("saveBtn").addEventListener("click", () => {
+      const blob = new Blob([$("codeOut").textContent], { type: "text/plain;charset=utf-8" });
+      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "esp32_quad_buzzer_mixer.ino"; a.click(); URL.revokeObjectURL(a.href);
+    });
+
+    window.addEventListener("resize", () => { resizeScope(); drawScope(); });
+
+    getOpts(); syncActiveChannelUi(); resizeScope(); drawScope();
+    serialPrint("ESP32 Simulator ready. Load a MIDI file or click «Треки».");
+  </script>
+</body>
+</html>
