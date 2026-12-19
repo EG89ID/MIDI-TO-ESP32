@@ -1,6 +1,6 @@
 [
   {
     "file": "Kino-gruppa-krovi.mid",
-    "resistors": [150, 470, 680, 0]
+    "resistors": [220, 470, 680, 0]
   }
 ]
