@@ -256,7 +256,7 @@
   <div class="modal-backdrop" id="tracksModal" aria-hidden="true">
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="tracksModalTitle">
       <div class="modal-head">
-        <strong id="tracksModalTitle">Треки (папка midi/)</strong>
+        <strong id="tracksModalTitle">Треки (midi/tracks.js)</strong>
         <button type="button" id="tracksModalClose">Закрыть</button>
       </div>
       <div class="modal-body" id="tracksModalBody">
@@ -265,6 +265,7 @@
     </div>
   </div>
 
+  <script src="midi/tracks.js"></script>
   <script>
     "use strict";
 
@@ -1157,36 +1158,34 @@ uint8_t drumDuty(uint8_t drum, uint32_t elapsed_ms, uint8_t baseDuty) {
       } catch (err) { $("status").textContent = err.message; }
     }
 
-    // --- Модальное окно «Треки» из папки midi/ ---
-    async function fetchMidiFileList() {
-      try {
-        const res = await fetch("midi/index.json", { cache: "no-store" });
-        if (res.ok) {
-          const data = await res.json();
-          if (Array.isArray(data)) {
-            const list = data.filter(x => typeof x === "string" && /\.(mid|midi)$/i.test(x));
-            if (list.length) return list.map(name => ({ name, url: `midi/${encodeURIComponent(name).replace(/%2F/gi, "/")}` }));
-          }
-        }
-      } catch {}
+    // --- Модальное окно «Треки» из midi/tracks.js (base64, без сервера) ---
+    function base64ToArrayBuffer(b64) {
+      const clean = String(b64 || "").replace(/\s+/g, "");
+      const bin = atob(clean);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return bytes.buffer;
+    }
 
-      const res = await fetch("midi/", { cache: "no-store" });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const html = await res.text();
-      const doc = new DOMParser().parseFromString(html, "text/html");
-      const seen = new Set();
-      const files = [];
-      for (const a of doc.querySelectorAll("a[href]")) {
-        const href = a.getAttribute("href") || "";
-        const clean = href.split("#")[0].split("?")[0];
-        if (!/\.(mid|midi)$/i.test(clean)) continue;
-        const name = decodeURIComponent(clean.replace(/.*\//, ""));
-        if (!name || seen.has(name)) continue;
-        seen.add(name);
-        files.push({ name, url: clean.startsWith("http") || clean.startsWith("/") || clean.startsWith("midi/") ? clean : `midi/${clean}` });
+    function applyTrackConfig(cfg) {
+      if (!cfg) return;
+      if (typeof cfg.baseR === "number") $("baseR").value = cfg.baseR;
+      if (Array.isArray(cfg.resistors)) {
+        for (let i = 0; i < BUZZER_COUNT; i++) {
+          if (typeof cfg.resistors[i] === "number") $(`res${i}`).value = cfg.resistors[i];
+        }
       }
-      files.sort((a, b) => a.name.localeCompare(b.name, "ru"));
-      return files;
+      if (Array.isArray(cfg.pins)) {
+        for (let i = 0; i < BUZZER_COUNT; i++) {
+          if (typeof cfg.pins[i] === "number") $(`pin${i}`).value = cfg.pins[i];
+        }
+      }
+      if (Array.isArray(cfg.modes)) {
+        for (let i = 0; i < BUZZER_COUNT; i++) {
+          if (cfg.modes[i] === "melody" || cfg.modes[i] === "drums") buzzerModes[i] = cfg.modes[i];
+        }
+        syncActiveChannelUi();
+      }
     }
 
     function closeTracksModal() {
@@ -1200,36 +1199,33 @@ uint8_t drumDuty(uint8_t drum, uint32_t elapsed_ms, uint8_t baseDuty) {
       const body = $("tracksModalBody");
       modal.classList.add("open");
       modal.setAttribute("aria-hidden", "false");
-      body.innerHTML = `<div class="modal-note">Чтение папки midi/…</div>`;
 
-      try {
-        const files = await fetchMidiFileList();
-        if (!files.length) {
-          body.innerHTML = `<div class="modal-note">В папке midi/ не найдено файлов .mid / .midi.</div>`;
-          return;
-        }
-        body.innerHTML = "";
-        for (const f of files) {
-          const btn = document.createElement("button");
-          btn.type = "button";
-          btn.className = "midi-file-btn";
-          btn.textContent = f.name;
-          btn.addEventListener("click", async () => {
-            btn.disabled = true;
-            try {
-              const r = await fetch(f.url);
-              if (!r.ok) throw new Error(`HTTP ${r.status}`);
-              await loadBuffer(await r.arrayBuffer(), f.name);
-              closeTracksModal();
-            } catch (err) {
-              $("status").textContent = `Ошибка загрузки ${f.name}: ${err.message}`;
-              btn.disabled = false;
-            }
-          });
-          body.appendChild(btn);
-        }
-      } catch (err) {
-        body.innerHTML = `<div class="modal-note">Не удалось получить список файлов из midi/ (${err.message}).<br><br>Запустите index.html через локальный сервер (например: <code>python -m http.server</code>) или добавьте <code>midi/index.json</code> с массивом имён файлов.</div>`;
+      const list = Array.isArray(window.MIDI_TRACKS) ? window.MIDI_TRACKS : [];
+      if (!list.length) {
+        body.innerHTML = `<div class="modal-note">Нет треков в <code>midi/tracks.js</code>.<br><br>Сгенерируйте файл скриптом из папки <code>midi/</code> и убедитесь, что он подключён через <code>&lt;script src="midi/tracks.js"&gt;&lt;/script&gt;</code>.</div>`;
+        return;
+      }
+
+      body.innerHTML = "";
+      for (const t of list) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "midi-file-btn";
+        btn.textContent = Array.isArray(t.resistors)
+          ? `${t.name || t.file} · R: [${t.resistors.join(", ")}]`
+          : (t.name || t.file);
+
+        btn.addEventListener("click", async () => {
+          try {
+            applyTrackConfig(t);
+            const buf = base64ToArrayBuffer(t.base64);
+            await loadBuffer(buf, t.name || t.file || "track.mid");
+            closeTracksModal();
+          } catch (err) {
+            $("status").textContent = `Ошибка декодирования ${t.name || t.file}: ${err.message}`;
+          }
+        });
+        body.appendChild(btn);
       }
     }
 
